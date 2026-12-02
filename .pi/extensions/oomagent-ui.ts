@@ -118,11 +118,27 @@ export function parseFooterGitStatus(output: string): FooterGitStatus {
 }
 
 export async function readFooterGitStatus(cwd: string, signal?: AbortSignal): Promise<FooterGitStatus> {
-  const { stdout } = await execFileAsync("git", ["--no-pager", "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], {
-    cwd, signal, timeout: 3000, maxBuffer: 4 * 1024 * 1024,
+  signal?.throwIfAborted();
+  const pending = execFileAsync("git", ["--no-pager", "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], {
+    cwd, timeout: 3000, maxBuffer: 4 * 1024 * 1024,
     env: { ...process.env, LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
   });
-  return parseFooterGitStatus(stdout);
+  // Node 25.6 can signal the whole POSIX process group when its built-in abort
+  // handler kills a failed spawn (missing cwd/Git, no PID). Only kill real children.
+  const abort = () => {
+    if (pending.child.pid !== undefined && pending.child.pid > 0) pending.child.kill();
+  };
+  signal?.addEventListener("abort", abort, { once: true });
+  try {
+    const { stdout } = await pending;
+    signal?.throwIfAborted();
+    return parseFooterGitStatus(stdout);
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", abort);
+  }
 }
 
 type FooterGitSummary = FooterGitStatus & { repositories?: number; unavailable?: number };

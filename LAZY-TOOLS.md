@@ -6,7 +6,9 @@ zoektool activeert de benodigde schema's vóór de volgende modelaanvraag.
 - `.pi/extensions/lazy-tools.ts` registreert de zeven gebruikte basistools met
   `exposure: "deferred"`, met Pi's bestaande implementaties, renderers en regels.
   De huidige sessiemap, shellconfiguratie en image-resize-instelling blijven gelden.
-- De vijftien eigen tools hebben eveneens `exposure: "deferred"`.
+- De zestien eigen tools hebben eveneens `exposure: "deferred"`, inclusief het
+  interactieve keuzemenu `questionnaire`. De questionnaire-skill laat deze tool
+  op verzoek via `tool_search` laden; Pi's native dialogen verzorgen de bediening.
 - `.pi/settings.json` kiest `defaultTools: ["tool_search"]`; `package.json` bevat
   de nieuwe extensie. Bij gebruik als pakket moet de host dezelfde `defaultTools`
   instellen: pakketinstallatie neemt projectinstellingen niet automatisch over.
@@ -39,13 +41,13 @@ Als Pi alleen globaal geïnstalleerd is, wijs `PI_TEST_HOST` naar de directory v
 `@earendil-works/pi-coding-agent` (de directory met `package.json` en `dist/`).
 
 Gecontroleerd op deze pc: zeven SDK-tests geslaagd (initiële declaraties,
-ontdekking van alle 22 tools, foutgevallen, behouden metadata, bestandsacties,
+ontdekking van de oorspronkelijke 22 tools, foutgevallen, behouden metadata, bestandsacties,
 annulering en shellinstellingen), plus de aangepaste compacte-prompttest.
 Geen live providerverzoek, echte tokenbesparing of interactieve TUI-flow gemeten.
 
 De eerdere Windows-blokkades in de bredere suite zijn aangepakt: importfilters
 accepteren LF en CRLF en `APPEND_SYSTEM.md` bevat nu de volledige prompt als
 regulier bestand. De oude verwachting van direct geladen basistools is afgestemd
-op native discovery; de SDK-tests blijven alle 22 tools daadwerkelijk laden en
+op native discovery; de SDK-tests laden nu alle 23 tools (inclusief `questionnaire`) en
 hun gedrag controleren. Zie README.md voor de volledige testopdracht,
 hergebruik van geïnstalleerde dependencies en expliciete Windows-platformskips.

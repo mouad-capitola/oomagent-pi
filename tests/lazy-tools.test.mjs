@@ -15,13 +15,13 @@ const extensionDir = new URL("../.pi/extensions/", import.meta.url);
 const extensionNames = [
   "lazy-tools", "ci-status", "directory-reader", "document-reader", "file-reader",
   "file-tools", "git-log", "git-status", "oomagent-tools", "pi-inventory",
-  "test-runner", "text-search", "web-reader", "web-search",
+  "test-runner", "text-search", "web-reader", "web-search", "questionnaire",
 ];
 const builtinNames = ["read", "bash", "edit", "write", "grep", "find", "ls"];
 const customNames = [
   "ci_status", "directory_reader", "document_reader", "file_reader", "file_writer",
   "file_editor", "git_log", "git_status", "project_info", "pi_inventory", "test_runner",
-  "text_search", "web_reader", "web_summarizer", "web_search",
+  "text_search", "web_reader", "web_summarizer", "web_search", "questionnaire",
 ];
 const deferredNames = [...builtinNames, ...customNames];
 
@@ -65,7 +65,7 @@ async function fixture(t, settings = {}) {
   return { api, session, cwd, call, load, resourceLoader };
 }
 
-test("fresh session declares only discovery; all 22 configured tools remain searchable", async t => {
+test("fresh session declares only discovery; all 23 configured tools remain searchable", async t => {
   const { api, session } = await fixture(t);
   assert.deepEqual(session.getActiveToolNames(), ["tool_search"]);
   assert.deepEqual(session.agent.state.tools.map(tool => tool.name), ["tool_search"]);

@@ -319,6 +319,57 @@ await test("Git parser counts files once, handles renames/newlines and conflicts
   assert.throws(() => parseFooterGitStatus("# branch.head main\0" + "2 R. incomplete\0"));
 });
 
+await test("Git cancellation handles failed spawns without signalling the parent process group", async () => {
+  const root = await mkdtemp(join(tmpdir(), "oomagent-footer-cancel-"));
+  try {
+    const moduleUrl = `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source)).toString("base64")}`;
+    const script = join(root, "check.mjs");
+    await writeFile(script, `
+      import assert from "node:assert/strict";
+      import { ChildProcess } from "node:child_process";
+      import { getEventListeners } from "node:events";
+      const { readFooterGitStatus } = await import(${JSON.stringify(moduleUrl)});
+      // Fail safely if the regression returns: never send a signal with no PID.
+      const originalKill = ChildProcess.prototype.kill;
+      let killed = 0;
+      ChildProcess.prototype.kill = function (...args) {
+        assert.ok(this.pid > 0, "Must not kill an unspawned child");
+        killed++;
+        return originalKill.apply(this, args);
+      };
+      const root = ${JSON.stringify(root)};
+      const missing = ${JSON.stringify(join(root, "missing"))};
+      async function cancel(cwd) {
+        const controller = new AbortController();
+        const pending = readFooterGitStatus(cwd, controller.signal);
+        controller.abort();
+        await assert.rejects(pending, { name: "AbortError" });
+        assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+      }
+      await assert.rejects(readFooterGitStatus(root, AbortSignal.abort()), { name: "AbortError" });
+      await cancel(missing);
+      assert.equal(killed, 0, "failed cwd must not be signalled");
+      const controller = new AbortController();
+      await assert.rejects(readFooterGitStatus(missing, controller.signal), { code: "ENOENT" });
+      assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+      await cancel(root);
+      assert.equal(killed, 1, "a running Git child must still be cancelled");
+      for (const key of Object.keys(process.env)) if (key.toUpperCase() === "PATH") delete process.env[key];
+      process.env.PATH = root; // Missing Git, not just missing cwd.
+      await cancel(root);
+      assert.equal(killed, 1, "missing executable must not be signalled");
+      await assert.rejects(readFooterGitStatus(root), { code: "ENOENT" });
+      console.log("cancellation-safe");
+    `);
+    // A separate POSIX process group contains any future native kill regression.
+    const { stdout } = await promisify(execFile)(process.execPath, [script], {
+      cwd: root, detached: process.platform !== "win32", timeout: 10000,
+      env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "NODE_TEST_CONTEXT" && !key.startsWith("GIT_"))),
+    });
+    assert.match(stdout, /cancellation-safe/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 await test("Git stats read local changes and upstream counts without fetching", async () => {
   const root = await mkdtemp(join(tmpdir(), "oomagent-footer-git-"));
   const exec = promisify(execFile);

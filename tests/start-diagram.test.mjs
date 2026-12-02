@@ -192,7 +192,8 @@ test("empty directories and missing roots have explicit outcomes", async t => {
   await assert.rejects(scanTree(join(root, "missing")), { code: "ENOENT" });
 });
 test("directory read errors are marked without failing the whole scan on every platform", async t => {
-  const root = fixture(t), blocked = join(root, "blocked");
+  // scanTree canonicalizes its root; macOS maps /var temp paths to /private/var.
+  const root = await fsPromises.realpath(fixture(t)), blocked = join(root, "blocked");
   mkdirSync(blocked);
   const readdir = fsPromises.readdir;
   let failures = 0;

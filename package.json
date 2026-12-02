@@ -15,7 +15,8 @@
       "./.pi/extensions/oomagent-start.ts",
       "./.pi/extensions/oomagent-context.ts",
       "./.pi/extensions/ci-status.ts",
-      "./.pi/extensions/pi-inventory.ts"
+      "./.pi/extensions/pi-inventory.ts",
+      "./.pi/extensions/questionnaire.ts"
     ],
     "themes": [
       "./.pi/themes/oomagent-swiss.json"

@@ -5,7 +5,7 @@ Shared project-specific configuration for Pi. No application logic is included.
 Start Pi from this repository and approve project trust after reviewing the configuration. Use `/reload` if Pi is already running.
 
 - `AGENTS.md`: repository instructions.
-- `.pi/settings.json`: starts new sessions with only `tool_search`; `.pi/extensions/lazy-tools.ts` retains Pi's seven native tools with deferred discovery, alongside the fifteen deferred custom tools. The built-in codemode extension remains disabled with `extensions: ["-builtin:codemode"]`; MCP's existing `autoEnableCodemode: false` is retained. Reload and start a new session to evaluate the initial declaration set. See `LAZY-TOOLS.md`.
+- `.pi/settings.json`: starts new sessions with only `tool_search`; `.pi/extensions/lazy-tools.ts` retains Pi's seven native tools with deferred discovery, alongside the sixteen deferred custom tools, including the interactive questionnaire. The built-in codemode extension remains disabled with `extensions: ["-builtin:codemode"]`; MCP's existing `autoEnableCodemode: false` is retained. Reload and start a new session to evaluate the initial declaration set. See `LAZY-TOOLS.md`.
 - `.pi/APPEND_SYSTEM.md`: regular UTF-8 copy of `.pi/system-prompt.md`, containing the always-available persona and safety guidance without requiring Windows symlink privileges. Keep both files in sync; tests compare their full contents (allowing LF/CRLF).
 - `.pi/extensions/oomagent-context.ts`: omits local `AGENTS.md`/`AGENTS.override.md`/`CLAUDE.md` content from the model prompt for exact greetings and thanks before a task in the active branch. Real tasks, ambiguous messages and image attachments keep all rules; after a task, follow-ups keep them too. Ancestor/user instructions are never removed. Pi still discovers these files locally; this changes model context, not filesystem loading or access permissions.
 - `.pi/extensions/oomagent-tools.ts`: read-only `project_info` tool returning the working directory, Git branch, and repository root. Unavailable Git values are `null`; detached HEAD has no branch.
@@ -60,6 +60,16 @@ Run `/reload` to load the templates in `.pi/prompts/` as slash commands:
 - `/oplevering [agent or release]`: evidence-based delivery advice, not deployment authorization.
 
 Arguments are optional; templates use the current conversation or ask for missing context. For example: `/code-review "API compatibility"`. Each template delegates to its existing skill, preserves safety boundaries and does not authorize commits or pushes. Prompt templates are reusable instructions, not executable checks or a security boundary.
+
+## Interactive questionnaire
+
+`/skill:questionnaire [subject]` uses actual Pi selection dialogs, not a numbered chat list. After `/reload`, try `/skill:questionnaire test`: select a colour with **↑/↓** and **Enter**, or choose **Anders, zelf invullen…** to type an answer. **Esc** in the text input returns to the choices; **Esc** in the selection cancels the entire questionnaire without submitting partial answers.
+
+The extension in `.pi/extensions/questionnaire.ts` is included in the package manifest and discovered on demand through `tool_search`, preserving discovery-only startup. The existing intake question banks and summary template remain available. Questions are sequential, with one answer per question; answers do not authorize actions beyond the user's request. Interactive terminal and RPC dialogs are supported; print/JSON mode fails explicitly rather than inventing answers.
+
+If a personal copy of the `questionnaire` skill or extension is already installed, enable only one copy when using this shared package to avoid duplicate resource names. No personal settings are changed by this repository update.
+
+Checks: `node --test tests/questionnaire.test.mjs tests/skills.test.mjs tests/lazy-tools.test.mjs`. Tests exercise Pi's real loader/discovery and the tool with simulated dialog responses, without model calls. The original native-menu flow was also tested interactively in Pi (selection: Groen); automated tests are not visual verification on every platform.
 
 ## Libraries before custom code
 
