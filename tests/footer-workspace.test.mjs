@@ -28,6 +28,15 @@ const git = async (cwd, ...args) => (await exec("git", ["-c", "core.hooksPath=",
   cwd, env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
 })).stdout.trim();
 const repo = async path => { await mkdir(path, { recursive: true }); await git(path, "init", "-b", "main"); return path; };
+// Real tracking refs, entirely inside disposable local fixtures. Never fetch or push.
+const emptyCommit = cwd => git(cwd, "-c", "user.name=Footer Test", "-c", "user.email=footer@example.invalid",
+  "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture");
+const track = async cwd => {
+  await emptyCommit(cwd);
+  await git(cwd, "remote", "add", "origin", cwd);
+  await git(cwd, "update-ref", "refs/remotes/origin/main", "HEAD");
+  await git(cwd, "branch", "--set-upstream-to=origin/main", "main");
+};
 const fixture = async t => {
   const root = await mkdtemp(join(tmpdir(), "oomagent-footer-workspace-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -57,8 +66,8 @@ test("workspace footer sums direct repositories and Git files, not nested folder
   await writeFile(join(root, "root-only.txt"), "not in any repository\n");
 
   assert.deepEqual(await readFooterGitSummary(root), {
-    branch: "", repositories: 3, unavailable: 0,
-    changed: 3, staged: 1, untracked: 1, conflicts: 0, ahead: null, behind: null,
+    branch: "", repositories: 3, unavailable: 0, noComparison: 3,
+    changed: 3, unstaged: 3, staged: 1, untracked: 1, conflicts: 0, ahead: null, behind: null,
   });
   // An ordinary repo (also from a subdirectory) keeps branch/upstream semantics.
   assert.deepEqual(await readFooterGitSummary(a), await readFooterGitStatus(a));
@@ -104,7 +113,8 @@ test("native Pi footer renders workspace totals, refreshes, marks partial errors
   const root = await fixture(t);
   const a = await repo(join(root, "a"));
   await writeFile(join(a, "new.txt"), "change\n");
-  await repo(join(root, "b"));
+  const b = await repo(join(root, "b"));
+  await track(a);
   const sourceRoot = fileURLToPath(new URL("../", import.meta.url));
   const { loadExtensions } = await import(pathToFileURL(join(hostDist, "core/extensions/loader.js")).href);
   const { loadThemeFromPath } = await import(pathToFileURL(join(hostDist, "modes/interactive/theme/theme.js")).href);
@@ -132,18 +142,22 @@ test("native Pi footer renders workspace totals, refreshes, marks partial errors
   try {
     await emit("session_start");
     footer = factory({ requestRender: () => redraws++ });
-    await waitFor(/⎇ 2 repos · 1 gewijzigd/);
+    await waitFor(/⎇ 2 repos · 1 niet gestaged · 0 klaar voor commit · ↑0[+] te pushen · 1 zonder vergelijking/);
     for (const width of [0, 1, 20, 40, 80, 120, 200]) {
       assert.ok(footer.render(width).every(line => visibleWidth(line) === width));
     }
+    await track(b);
+    await emptyCommit(a);
+    await emptyCommit(b);
+    await git(a, "add", "new.txt");
     await writeFile(join(a, "another.txt"), "change\n");
     await emit("agent_settled");
-    await waitFor(/⎇ 2 repos · 2 gewijzigd/);
+    await waitFor(/⎇ 2 repos · 1 niet gestaged · 1 klaar voor commit · ↑2 te pushen/);
     const broken = join(root, "broken");
     await mkdir(broken);
     await writeFile(join(broken, ".git"), "invalid gitfile\n");
     await emit("agent_settled");
-    await waitFor(/⎇ 3 repos · 2\+ gewijzigd · 1 onleesbaar/);
+    await waitFor(/⎇ 3 repos · 1[+] niet gestaged · 1[+] klaar voor commit · ↑2[+] te pushen · 1 onleesbaar/);
     await rm(a, { recursive: true });
     await rm(join(root, "b"), { recursive: true });
     await emit("agent_settled");
@@ -153,7 +167,7 @@ test("native Pi footer renders workspace totals, refreshes, marks partial errors
     await repo(join(root, "new-repo"));
     await emit("session_start");
     footer = factory({ requestRender: () => redraws++ });
-    await waitFor(/⎇ 2 repos · 0\+ gewijzigd · 1 onleesbaar/);
+    await waitFor(/⎇ 2 repos · 0[+] niet gestaged · 0[+] klaar voor commit · ↑[?] te pushen · 1 zonder vergelijking · 1 onleesbaar/);
     await emit("agent_settled"); // dispose with an asynchronous read in flight
     await emit("session_shutdown");
     const stopped = redraws;

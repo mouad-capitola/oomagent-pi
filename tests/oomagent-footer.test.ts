@@ -253,7 +253,7 @@ await test("footer tracks complete response duration, Git refresh, toggles and u
     handlers.get("session_start")({}, ctx);
     install();
     assert.match(details(), /◇ —.*⎇ laden/);
-    await waitFor(/⎇ main · 0 gewijzigd/);
+    await waitFor(/⎇ main · 0 niet gestaged · 0 klaar voor commit · ↑[?] te pushen/);
     handlers.get("before_agent_start")();
     now = 1350;
     assert.match(details(), /[◐◓◑◒] 0m 01s/);
@@ -272,7 +272,7 @@ await test("footer tracks complete response duration, Git refresh, toggles and u
     // Wait for the initial read before requesting the post-response refresh.
     await waitFor(/⎇ main/);
     handlers.get("agent_settled")();
-    await waitFor(/⎇ main · 1 gewijzigd/);
+    await waitFor(/⎇ main · 1 niet gestaged · 0 klaar voor commit · ↑[?] te pushen/);
     now = 10100;
     assert.match(details(), /✓ 0m 02s/);
     handlers.get("agent_settled")();
@@ -309,7 +309,7 @@ await test("Git parser counts files once, handles renames/newlines and conflicts
     "2 R. N... 100644 100644 100644 abc abc R100 new\nname.txt\0old\nname.txt\0" +
     "? untracked\nfile.txt\0u UU N... 100644 100644 100644 100644 abc abc abc conflict.txt\0";
   assert.deepEqual(parseFooterGitStatus(output), {
-    branch: "feature/test", changed: 4, staged: 2, untracked: 1, conflicts: 1, ahead: 2, behind: 3,
+    branch: "feature/test", changed: 4, unstaged: 2, staged: 2, untracked: 1, conflicts: 1, ahead: 2, behind: 3,
   });
   assert.equal(parseFooterGitStatus("# branch.head main\0").ahead, null);
   assert.equal(parseFooterGitStatus("# branch.head (detached)\0").branch, "(detached)");
@@ -402,7 +402,7 @@ await test("Git stats read local changes and upstream counts without fetching", 
     // Windows rejects newlines in filenames; the parser fixture above still covers them.
     await writeFile(join(root, process.platform === "win32" ? "new-file.txt" : "new\nfile.txt"), "new\n");
     assert.deepEqual(await readFooterGitStatus(root), {
-      branch: "main", changed: 2, staged: 1, untracked: 1, conflicts: 0, ahead: 1, behind: 0,
+      branch: "main", changed: 2, unstaged: 2, staged: 1, untracked: 1, conflicts: 0, ahead: 1, behind: 0,
     });
     await git("checkout", "--detach");
     const detached = await readFooterGitStatus(root);

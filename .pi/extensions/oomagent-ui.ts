@@ -79,6 +79,7 @@ function fit(text: string, width: number): string {
 type FooterGitStatus = {
   branch: string;
   changed: number;
+  unstaged: number;
   staged: number;
   untracked: number;
   conflicts: number;
@@ -88,7 +89,7 @@ type FooterGitStatus = {
 
 export function parseFooterGitStatus(output: string): FooterGitStatus {
   const records = output.split("\0");
-  const status: FooterGitStatus = { branch: "", changed: 0, staged: 0, untracked: 0, conflicts: 0, ahead: null, behind: null };
+  const status: FooterGitStatus = { branch: "", changed: 0, unstaged: 0, staged: 0, untracked: 0, conflicts: 0, ahead: null, behind: null };
   for (let i = 0; i < records.length; i++) {
     const record = records[i];
     if (!record) continue;
@@ -102,11 +103,15 @@ export function parseFooterGitStatus(output: string): FooterGitStatus {
     } else if (record.startsWith("? ")) {
       status.changed++;
       status.untracked++;
+      status.unstaged++;
     } else if (/^[12u] /.test(record)) {
       const xy = record.slice(2, 4);
       status.changed++;
       if (record.startsWith("u ")) status.conflicts++;
-      else if (xy[0] !== ".") status.staged++;
+      else {
+        if (xy[0] !== ".") status.staged++;
+        if (xy[1] !== ".") status.unstaged++;
+      }
       // Rename/copy records include a second NUL-delimited original filename.
       if (record.startsWith("2 ") && !records[++i]) throw new Error("Incomplete Git rename record");
     } else if (!record.startsWith("# ") && !record.startsWith("! ")) {
@@ -119,7 +124,7 @@ export function parseFooterGitStatus(output: string): FooterGitStatus {
 
 export async function readFooterGitStatus(cwd: string, signal?: AbortSignal): Promise<FooterGitStatus> {
   signal?.throwIfAborted();
-  const pending = execFileAsync("git", ["--no-pager", "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], {
+  const pending = execFileAsync("git", ["--no-pager", "status", "--porcelain=v2", "--branch", "--ahead-behind", "-z", "--untracked-files=all"], {
     cwd, timeout: 3000, maxBuffer: 4 * 1024 * 1024,
     env: { ...process.env, LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
   });
@@ -141,7 +146,7 @@ export async function readFooterGitStatus(cwd: string, signal?: AbortSignal): Pr
   }
 }
 
-type FooterGitSummary = FooterGitStatus & { repositories?: number; unavailable?: number };
+type FooterGitSummary = FooterGitStatus & { repositories?: number; unavailable?: number; noComparison?: number };
 
 // A workspace like oomagent is not itself a repo. Only fall back for that case:
 // timeouts, missing Git and broken repositories must not become a clean total.
@@ -177,8 +182,8 @@ export async function readFooterGitSummary(cwd: string, signal?: AbortSignal): P
   }
   if (!repositories.length) throw notRepository;
   const summary: FooterGitSummary = {
-    branch: "", repositories: repositories.length, unavailable: 0,
-    changed: 0, staged: 0, untracked: 0, conflicts: 0, ahead: null, behind: null,
+    branch: "", repositories: repositories.length, unavailable: 0, noComparison: 0,
+    changed: 0, unstaged: 0, staged: 0, untracked: 0, conflicts: 0, ahead: null, behind: null,
   };
   // Keep the terminal responsive and avoid spawning one process per repo at once.
   let next = 0;
@@ -188,7 +193,12 @@ export async function readFooterGitSummary(cwd: string, signal?: AbortSignal): P
       const path = repositories[next++];
       try {
         const status = await readFooterGitStatus(path, signal);
-        for (const key of ["changed", "staged", "untracked", "conflicts"] as const) summary[key] += status[key];
+        for (const key of ["changed", "unstaged", "staged", "untracked", "conflicts"] as const) summary[key] += status[key];
+        if (status.ahead === null || status.behind === null) summary.noComparison!++;
+        else {
+          summary.ahead = (summary.ahead ?? 0) + status.ahead;
+          summary.behind = (summary.behind ?? 0) + status.behind;
+        }
       } catch {
         signal?.throwIfAborted();
         summary.unavailable!++;
@@ -196,6 +206,26 @@ export async function readFooterGitSummary(cwd: string, signal?: AbortSignal): P
     }
   }));
   return summary;
+}
+
+function renderGitCounts(status: FooterGitSummary, theme: Theme): string {
+  const colors = footerPalette(theme);
+  const count = (n: number | null, partial: boolean) => n === null ? "?" : String(n) + (partial ? "+" : "");
+  const partial = Boolean(status.unavailable);
+  const partialTracking = partial || Boolean(status.noComparison);
+  if (partial && status.unavailable === status.repositories) {
+    return theme.style(`wijzigingen onbekend · ${status.unavailable} onleesbaar`, { fg: colors.amber });
+  }
+  const segments = [
+    theme.style(`${count(status.unstaged, partial)} niet gestaged`, { fg: status.unstaged || partial ? colors.amber : colors.muted }),
+    theme.style(`${count(status.staged, partial)} klaar voor commit`, { fg: status.staged ? colors.green : colors.muted }),
+    theme.style(`↑${count(status.ahead, partialTracking)} te pushen`, { fg: status.ahead === null || partialTracking ? colors.amber : colors.green }),
+  ];
+  if (status.behind) segments.push(theme.style(`↓${count(status.behind, partialTracking)} op te halen`, { fg: colors.blue }));
+  if (status.conflicts) segments.push(theme.style(`${count(status.conflicts, partial)} conflicten`, { fg: colors.red }));
+  if (status.noComparison) segments.push(theme.style(`${status.noComparison} zonder vergelijking`, { fg: colors.amber }));
+  if (partial) segments.push(theme.style(`${status.unavailable} onleesbaar`, { fg: colors.amber }));
+  return segments.join(" · ");
 }
 
 type ProjectTreeEntry = { text: string; directory: boolean };
@@ -404,14 +434,7 @@ export default function (pi: ExtensionAPI, { footerOnly = false, gitCwd }: { foo
             + theme.style(` · ${state}`, { fg: statusColor });
           const git = gitStatus
             ? theme.style(`⎇ ${gitStatus.repositories === undefined ? clean(gitStatus.branch) : `${gitStatus.repositories} repos`}`, { fg: colors.green, bold: true }) +
-              theme.style(` · ${gitStatus.unavailable && gitStatus.unavailable === gitStatus.repositories
-                ? "wijzigingen onbekend" : `${gitStatus.changed}${gitStatus.unavailable ? "+" : ""} gewijzigd`}`, {
-                fg: gitStatus.conflicts ? colors.red : gitStatus.changed || gitStatus.unavailable ? colors.amber : colors.muted,
-              }) +
-              (gitStatus.unavailable ? theme.style(` · ${gitStatus.unavailable} onleesbaar`, { fg: colors.amber }) : "") +
-              (gitStatus.ahead === null ? "" : " · " +
-                theme.style(`↑${gitStatus.ahead}`, { fg: colors.green, bold: true }) + " " +
-                theme.style(`↓${gitStatus.behind}`, { fg: colors.blue, bold: true }))
+              " · " + renderGitCounts(gitStatus, theme)
             : theme.style(gitLoading ? "⎇ laden…" : "⎇ niet beschikbaar", { fg: colors.muted });
           const model = ctx.model;
           const modelName = model ? clean(`${model.provider}/${model.id}`) : "niet beschikbaar";
